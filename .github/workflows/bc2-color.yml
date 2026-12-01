@@ -50,13 +50,19 @@ jobs:
                       ./gradlew :app:connectedFossDebugAndroidTest
                       -Pandroid.testInstrumentationRunnerArguments.class=org.fossify.calendar.helpers.Bc2ColorIntegrationTest
 
-            - name: Upload debug APK and test reports
+            - name: Upload debug APK
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: bc2-color-apk
+                  path: app/build/outputs/apk/foss/debug/*.apk
+
+            - name: Upload BC2 test reports and logs
               if: ${{ !cancelled() }}
               uses: actions/upload-artifact@v7
               with:
                   name: bc2-color-results
                   path: |
-                      app/build/outputs/apk/foss/debug/*.apk
                       app/build/reports/tests/testFossDebugUnitTest/
                       app/build/test-results/testFossDebugUnitTest/TEST-*.xml
                       app/build/reports/androidTests/connected/
