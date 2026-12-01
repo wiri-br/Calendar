@@ -50,6 +50,7 @@ import org.fossify.calendar.helpers.EVENT_ID
 import org.fossify.calendar.helpers.EVENT_OCCURRENCE_TS
 import org.fossify.calendar.helpers.EventsHelper
 import org.fossify.calendar.helpers.FLAG_TASK_COMPLETED
+import org.fossify.calendar.helpers.EventNotes
 import org.fossify.calendar.helpers.Formatter
 import org.fossify.calendar.helpers.IS_TASK_COMPLETED
 import org.fossify.calendar.helpers.IcsExporter
@@ -483,7 +484,9 @@ fun Context.notifyEvent(originalEvent: Event) {
         startTime,
         endTime
     )
-    val descriptionOrLocation = if (config.replaceDescription) event.location else event.description
+    val notes = EventNotes.parse(event.description)
+    event.color = notes.eventColor(event.color)
+    val descriptionOrLocation = if (config.replaceDescription) event.location else notes.text
     val content = "$displayedStartDate $timeRange $descriptionOrLocation".trim()
     ensureBackgroundThread {
         if (event.isTask()) eventsHelper.updateIsTaskCompleted(event)

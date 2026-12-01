@@ -31,6 +31,7 @@ import org.fossify.calendar.extensions.notifyEvent
 import org.fossify.calendar.extensions.seconds
 import org.fossify.calendar.extensions.shareEvents
 import org.fossify.calendar.extensions.showEventRepeatIntervalDialog
+import org.fossify.calendar.extensions.updateNotesAndColor
 import org.fossify.calendar.extensions.updateTaskCompletion
 import org.fossify.calendar.helpers.CALENDAR_ID
 import org.fossify.calendar.helpers.DELETE_ALL_OCCURRENCES
@@ -44,6 +45,7 @@ import org.fossify.calendar.helpers.EVENT_ID
 import org.fossify.calendar.helpers.EVENT_OCCURRENCE_TS
 import org.fossify.calendar.helpers.FLAG_ALL_DAY
 import org.fossify.calendar.helpers.FLAG_TASK_COMPLETED
+import org.fossify.calendar.helpers.EventNotes
 import org.fossify.calendar.helpers.Formatter
 import org.fossify.calendar.helpers.IS_DUPLICATE_INTENT
 import org.fossify.calendar.helpers.IS_NEW_EVENT
@@ -225,14 +227,15 @@ class TaskActivity : SimpleActivity() {
 
         val reminders = getReminders()
         val originalReminders = mTask.getReminders()
+        val notes = EventNotes.parse(mTask.description)
         return binding.taskTitle.text.toString() != mTask.title ||
-                binding.taskDescription.text.toString() != mTask.description ||
+                binding.taskDescription.text.toString() != notes.text ||
                 reminders != originalReminders ||
                 mRepeatInterval != mTask.repeatInterval ||
                 mRepeatRule != mTask.repeatRule ||
                 mRepeatLimit != mTask.repeatLimit ||
                 mCalendarId != mTask.calendarId ||
-                mEventColor != mTask.color ||
+                mEventColor != notes.eventColor(mTask.color) ||
                 hasTimeChanged
     }
 
@@ -442,10 +445,11 @@ class TaskActivity : SimpleActivity() {
         mRepeatInterval = mTask.repeatInterval
         mRepeatLimit = mTask.repeatLimit
         mRepeatRule = mTask.repeatRule
-        mEventColor = mTask.color
+        val notes = EventNotes.parse(mTask.description)
+        mEventColor = notes.eventColor(mTask.color)
 
         binding.taskTitle.setText(mTask.title)
-        binding.taskDescription.setText(mTask.description)
+        binding.taskDescription.setText(notes.text)
         binding.taskAllDay.isChecked = mTask.getIsAllDay()
         toggleAllDay(mTask.getIsAllDay())
         checkRepeatTexts(mRepeatInterval)
@@ -537,7 +541,7 @@ class TaskActivity : SimpleActivity() {
             startTS = mTaskDateTime.withSecondOfMinute(0).withMillisOfSecond(0).seconds()
             endTS = startTS
             title = newTitle
-            description = binding.taskDescription.value
+            updateNotesAndColor(binding.taskDescription.text.toString(), mEventColor)
 
             // migrate completed task to the new completed tasks db
             if (!wasRepeatable && mTask.isTaskCompleted()) {
@@ -562,7 +566,6 @@ class TaskActivity : SimpleActivity() {
             repeatInterval = mRepeatInterval
             repeatLimit = if (repeatInterval == 0) 0 else mRepeatLimit
             repeatRule = mRepeatRule
-            color = mEventColor
         }
 
         if (mTask.getReminders().isNotEmpty()) {

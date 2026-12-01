@@ -57,7 +57,10 @@ class IcsImporter(val activity: SimpleActivity) {
     private var isParsingTask = false
     private var curReminderTriggerMinutes = REMINDER_OFF
     private var curReminderTriggerAction = REMINDER_NOTIFICATION
-    private var curColor = 0
+    private var curNamedColor = 0
+    private var curExactColor: Int? = null
+    private var curBc2Color: Int? = null
+    private var childComponentDepth = 0
     private val eventsHelper = activity.eventsHelper
 
     private var eventsImported = 0
@@ -116,7 +119,7 @@ class IcsImporter(val activity: SimpleActivity) {
                     }
 
                     if (curLine.startsWith("\t") || curLine.substring(0, 1) == " ") {
-                        line += curLine.removePrefix("\t").removePrefix(" ")
+                        line += curLine.substring(1)
                         continue
                     }
 
@@ -124,6 +127,11 @@ class IcsImporter(val activity: SimpleActivity) {
                         holidayEventCount++
                     }
 
+                    if (isParsingEvent || isParsingTask) {
+                        if (line.startsWith("BEGIN:", ignoreCase = true)) childComponentDepth++
+                        if (line.startsWith("END:", ignoreCase = true) && childComponentDepth > 0) childComponentDepth--
+                    }
+                    val isItemProperty = (isParsingEvent || isParsingTask) && childComponentDepth == 0
                     if (line.trim() == BEGIN_EVENT) {
                         resetValues()
                         curCalendarId = defaultCalendarId
@@ -163,10 +171,10 @@ class IcsImporter(val activity: SimpleActivity) {
                     } else if (line.startsWith(SUMMARY) && !isNotificationDescription) {
                         curTitle = line.substring(SUMMARY.length)
                         curTitle = cleanupString(getTitle(curTitle))
-                    } else if (line.startsWith(DESCRIPTION) && !isNotificationDescription) {
+                    } else if (isItemProperty && line.startsWith(DESCRIPTION)) {
                         val match = DESCRIPTION_REGEX.matchEntire(line)
                         if (match != null) {
-                            curDescription = cleanupString(match.groups[1]!!.value)
+                            curDescription = IcsText.decode(match.groupValues[1])
                         }
                         if (curDescription.trim().isEmpty()) {
                             curDescription = ""
@@ -207,17 +215,16 @@ class IcsImporter(val activity: SimpleActivity) {
                         if (color.trimStart('-').areDigitsOnly()) {
                             curCategoryColor = Integer.parseInt(color)
                         }
-                    } else if (line.startsWith(COLOR)) {
+                    } else if (isItemProperty && line.startsWith(COLOR)) {
                         val colorName = line.substring(COLOR.length)
                         val color = CssColors.getColorByName(colorName)
                         if (color != null) {
-                            curColor = color
+                            curNamedColor = color
                         }
-                    } else if (line.startsWith(FOSSIFY_COLOR)) {
-                        val color = line.substring(FOSSIFY_COLOR.length)
-                        if (color.trimStart('-').areDigitsOnly()) {
-                            curColor = Integer.parseInt(color)
-                        }
+                    } else if (isItemProperty && line.startsWith(FOSSIFY_COLOR)) {
+                        line.substring(FOSSIFY_COLOR.length).trim().toIntOrNull()?.let { curExactColor = it }
+                    } else if (isItemProperty && line.startsWith(EventNotes.BC2_COLOR, ignoreCase = true)) {
+                        EventNotes.parseColorLine(line)?.let { curBc2Color = it }
                     } else if (line.startsWith(MISSING_YEAR)) {
                         if (line.substring(MISSING_YEAR.length) == "1") {
                             curFlags = curFlags or FLAG_MISSING_YEAR
@@ -308,11 +315,10 @@ class IcsImporter(val activity: SimpleActivity) {
                         }
 
                         // repeating event exceptions can have the same import id as their parents, so pick the latest event to update
-                        val eventToUpdate =
-                            existingEvents.filter { curImportId.isNotEmpty() && curImportId == it.importId }
-                                .maxByOrNull { it.lastUpdated }
+                        val matches = existingEvents.filter { curImportId.isNotEmpty() && curImportId == it.importId }
+                        val eventToUpdate = matches.maxByOrNull { it.lastUpdated }
                         if (eventToUpdate != null && eventToUpdate.lastUpdated >= curLastModified) {
-                            eventsAlreadyExist++
+                            countSkippedOrRecovered(matches)
                             line = curLine
                             continue
                         }
@@ -371,7 +377,7 @@ class IcsImporter(val activity: SimpleActivity) {
                             type = curType,
                             status = curStatus,
                             accessLevel = curAccessLevel,
-                            color = curColor
+                            color = curExactColor ?: curNamedColor
                         )
 
                         if (isAllDay && curEnd > curStart && !event.isTask()) {
@@ -384,6 +390,18 @@ class IcsImporter(val activity: SimpleActivity) {
                             }
                         }
 
+                        // Keep the synthetic UID stable for files imported before BC2 support.
+                        if (event.importId.isEmpty() && parsedHolidays == null) {
+                            event.importId = event.hashCode().toString()
+                            val matchesByHash = existingEvents.filter { it.importId == event.importId }
+                            if (matchesByHash.isNotEmpty()) {
+                                countSkippedOrRecovered(matchesByHash)
+                                line = curLine
+                                continue
+                            }
+                        }
+
+                        curBc2Color?.let { event.description = EventNotes.parse(event.description).withColor(it) }
                         if (parsedHolidays != null) {
                             require(event.importId.isNotEmpty() && !event.isTask() && curRecurrenceDayCode.isEmpty())
                             require(event.startTS <= event.endTS)
@@ -392,15 +410,6 @@ class IcsImporter(val activity: SimpleActivity) {
                             resetValues()
                             line = curLine
                             continue
-                        }
-
-                        if (event.importId.isEmpty()) {
-                            event.importId = event.hashCode().toString()
-                            if (existingEvents.map { it.importId }.contains(event.importId)) {
-                                eventsAlreadyExist++
-                                line = curLine
-                                continue
-                            }
                         }
 
                         if (eventToUpdate == null) {
@@ -478,6 +487,28 @@ class IcsImporter(val activity: SimpleActivity) {
             eventsFailed > 0 -> IMPORT_PARTIAL
             else -> IMPORT_OK
         }
+    }
+
+    private fun countSkippedOrRecovered(matches: List<Event>) {
+        val color = curBc2Color
+        if (color != null && color != 0 && restoreMissingBc2Color(matches, color)) {
+            eventsImported++
+        } else {
+            eventsAlreadyExist++
+        }
+    }
+
+    private fun restoreMissingBc2Color(matches: List<Event>, color: Int): Boolean {
+        // A series and its exceptions can share a UID. Only repair an unambiguous local item.
+        val existing = matches.singleOrNull {
+            it.source == SOURCE_IMPORTED_ICS && it.calendarId == curCalendarId && it.type == curType &&
+                it.startTS == curStart && (it.parentId == 0L) == curRecurrenceDayCode.isEmpty()
+        } ?: return false
+        val notes = EventNotes.parse(curDescription)
+        if (notes.bc2Color != null) return false
+        return activity.eventsDB.restoreImportedDescription(
+            existing.id!!, existing.importId, curLastModified, curDescription, notes.withColor(color)
+        ) == 1
     }
 
     private fun cleanupString(value: String): String {
@@ -597,6 +628,9 @@ class IcsImporter(val activity: SimpleActivity) {
         curReminderTriggerMinutes = REMINDER_OFF
         curReminderTriggerAction = REMINDER_NOTIFICATION
         curType = TYPE_EVENT
-        curColor = 0
+        curExactColor = null
+        curNamedColor = 0
+        curBc2Color = null
+        childComponentDepth = 0
     }
 }

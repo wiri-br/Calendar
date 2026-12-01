@@ -1,5 +1,6 @@
 package org.fossify.calendar.extensions
 
+import org.fossify.calendar.helpers.EventNotes
 import org.fossify.calendar.helpers.Formatter
 import org.fossify.calendar.helpers.TWELVE_HOURS
 import org.fossify.calendar.models.Event
@@ -42,3 +43,12 @@ fun Event.maybeAdjustRepeatLimitCount(original: Event, occurrenceTS: Long) {
 }
 
 fun Event.shouldStrikeThrough() = isTaskCompleted() || isAttendeeInviteDeclined() || isEventCanceled()
+
+fun Event.updateNotesAndColor(text: String, selectedColor: Int) {
+    val original = EventNotes.parse(description)
+    val colorChanged = selectedColor != original.eventColor(color)
+    if (text != original.text || colorChanged) {
+        description = original.editedDescription(text, selectedColor.takeIf { colorChanged })
+    }
+    if (colorChanged) color = selectedColor
+}

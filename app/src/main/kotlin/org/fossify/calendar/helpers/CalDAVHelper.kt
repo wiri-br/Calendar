@@ -526,7 +526,14 @@ class CalDAVHelper(val context: Context) {
             } else {
                 val calendar = eventsHelper.getCalendarWithCalDAVCalendarId(calendarId)!!
                 val colors = getAvailableCalDAVCalendarColors(calendar, Colors.TYPE_EVENT)
-                put(Events.EVENT_COLOR_KEY, colors[event.color])
+                val colorKey = colors[event.color]
+                put(Events.EVENT_COLOR_KEY, colorKey)
+                if (colorKey == null) {
+                    val notes = EventNotes.parse(event.description)
+                    if (notes.bc2Color != null && notes.bc2Color != event.color) {
+                        put(Events.DESCRIPTION, notes.withColor(event.color))
+                    }
+                }
             }
 
             val repeatRule = Parser().getRepeatCode(event)
