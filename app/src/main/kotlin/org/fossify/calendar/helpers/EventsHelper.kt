@@ -551,6 +551,9 @@ class EventsHelper(val context: Context) {
                 }
             }
 
+            val notes = EventNotes.parse(it.description)
+            it.description = notes.text
+            it.color = notes.eventColor(it.color)
             if (it.color == 0) {
                 it.color = calendarColors.get(it.calendarId) ?: context.getProperPrimaryColor()
             }
