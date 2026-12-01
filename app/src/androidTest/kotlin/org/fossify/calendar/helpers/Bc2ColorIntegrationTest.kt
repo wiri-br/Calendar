@@ -246,6 +246,11 @@ class Bc2ColorIntegrationTest {
             assertTrue("Editor should show the BC2 swatch and only the visible notes", matches)
         }
 
+        // Launching the editor can destroy the original MainActivity.
+        scenario.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity = it }
+
         val widget = EventListWidgetAdapter(context, Intent().putExtra(EVENT_LIST_PERIOD, 4 * DAY))
         widget.onDataSetChanged()
         val colors = mutableListOf<Int>()
