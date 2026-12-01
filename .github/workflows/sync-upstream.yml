@@ -1,0 +1,73 @@
+name: Sync upstream Calendar
+
+on:
+    schedule:
+        - cron: '17 4 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: sync-upstream-main
+    cancel-in-progress: false
+
+jobs:
+    sync:
+        if: github.repository == 'wiri-br/Calendar' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        env:
+            SYNC_BRANCH: sync/upstream-main
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: main
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Check for upstream changes
+              id: upstream
+              shell: bash
+              run: |
+                  git fetch --no-tags https://github.com/FossifyOrg/Calendar.git refs/heads/main:refs/remotes/upstream/main
+                  if git merge-base --is-ancestor upstream/main origin/main; then
+                      echo "Fork main already contains upstream main."
+                  elif tree=$(git merge-tree --write-tree origin/main upstream/main) && [[ "$tree" == "$(git rev-parse 'origin/main^{tree}')" ]]; then
+                      echo "Upstream changes are already present in the fork's files."
+                  else
+                      echo "pending=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Update the sync branch and pull request
+              if: steps.upstream.outputs.pending == 'true'
+              shell: bash
+              env:
+                  # A fork-scoped token lets ordinary pull_request events start the BC2 checks.
+                  GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+              run: |
+                  if [[ -z "$GH_TOKEN" ]]; then
+                      echo "::error::Set the UPSTREAM_SYNC_TOKEN repository secret with Contents, Pull requests and Workflows write access to this fork."
+                      exit 1
+                  fi
+
+                  gh auth setup-git
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+                  if git show-ref --verify --quiet "refs/remotes/origin/$SYNC_BRANCH"; then
+                      git switch -C "$SYNC_BRANCH" "origin/$SYNC_BRANCH"
+                      git merge --no-edit upstream/main
+                  else
+                      git switch -c "$SYNC_BRANCH" upstream/main
+                  fi
+                  git push origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+                  pr_url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main \
+                      -f head="$GITHUB_REPOSITORY_OWNER:$SYNC_BRANCH" --jq '.[0].html_url // empty')
+                  if [[ -z "$pr_url" ]]; then
+                      pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$SYNC_BRANCH" \
+                          --title "Sync upstream Fossify Calendar" \
+                          --body "Merge changes from FossifyOrg/Calendar into this fork. Review the BC2 color checks before merging.")
+                  fi
+                  echo "Upstream sync PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
