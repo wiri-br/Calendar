@@ -79,6 +79,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (providers.gradleProperty("FORK_APPLICATION_ID").isPresent) {
+                proguardFile("proguard-fork.pro")
+            }
             if (keystorePropertiesFile.exists() || hasSigningVars()) {
                 signingConfig = signingConfigs.getByName("release")
             }
