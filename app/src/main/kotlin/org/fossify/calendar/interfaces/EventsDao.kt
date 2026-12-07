@@ -8,6 +8,7 @@ import androidx.room.Update
 import org.fossify.calendar.helpers.LOCAL_CALENDAR_ID
 import org.fossify.calendar.helpers.SOURCE_CONTACT_ANNIVERSARY
 import org.fossify.calendar.helpers.SOURCE_CONTACT_BIRTHDAY
+import org.fossify.calendar.helpers.SOURCE_IMPORTED_ICS
 import org.fossify.calendar.helpers.TYPE_EVENT
 import org.fossify.calendar.helpers.TYPE_TASK
 import org.fossify.calendar.models.Event
@@ -98,6 +99,19 @@ interface EventsDao {
 
     @Query("SELECT * FROM events WHERE import_id != \"\"")
     fun getEventsOrTasksWithImportIds(): List<Event>
+
+    @Query("""
+        UPDATE events SET description = :recovered
+        WHERE id = :id AND import_id = :importId AND source = '$SOURCE_IMPORTED_ICS'
+            AND last_updated = :lastUpdated AND description = :original AND color = 0
+    """)
+    fun restoreImportedDescription(
+        id: Long,
+        importId: String,
+        lastUpdated: Long,
+        original: String,
+        recovered: String
+    ): Int
 
     @Query("SELECT * FROM events WHERE source = :source AND type = $TYPE_EVENT")
     fun getEventsFromCalDAVCalendar(source: String): List<Event>

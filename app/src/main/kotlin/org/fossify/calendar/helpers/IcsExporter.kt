@@ -5,7 +5,6 @@ import android.provider.CalendarContract.Events
 import org.fossify.calendar.R
 import org.fossify.calendar.extensions.calDAVHelper
 import org.fossify.calendar.extensions.calendarsDB
-import org.fossify.calendar.extensions.eventsHelper
 import org.fossify.calendar.helpers.IcsExporter.ExportResult.EXPORT_FAIL
 import org.fossify.calendar.helpers.IcsExporter.ExportResult.EXPORT_OK
 import org.fossify.calendar.helpers.IcsExporter.ExportResult.EXPORT_PARTIAL
@@ -114,7 +113,8 @@ class IcsExporter(private val context: Context) {
         }
     }
 
-    private fun fillDescription(description: String, out: BufferedWriter) {
+    private fun fillDescription(text: String, out: BufferedWriter) {
+        val description = IcsText.encode(text)
         var index = 0
         var isFirstLine = true
 
@@ -141,21 +141,24 @@ class IcsExporter(private val context: Context) {
         }
     }
 
+    private fun writeEventColor(writer: BufferedWriter, event: Event, calendarColor: Int?) {
+        if (event.color == 0) return
+        val marker = EventNotes.parse(event.description).bc2Color
+        if (event.color == calendarColor && (marker == null || marker == event.color)) return
+
+        CssColors.findClosestCssColor(event.color)?.let { writer.writeLn("$COLOR$it") }
+        writer.writeLn("$FOSSIFY_COLOR${event.color}")
+    }
+
     private fun writeEvent(writer: BufferedWriter, event: Event) {
-        val calendarColors = context.eventsHelper.getCalendarColors()
         with(writer) {
             writeLn(BEGIN_EVENT)
             event.title.replace("\n", "\\n").let { if (it.isNotEmpty()) writeLn("$SUMMARY:$it") }
             event.importId.let { if (it.isNotEmpty()) writeLn("$UID$it") }
-            writeLn("$CATEGORY_COLOR${context.calendarsDB.getCalendarWithId(event.calendarId)?.color}")
-            if (event.color != 0 && event.color != calendarColors[event.calendarId]) {
-                val color = CssColors.findClosestCssColor(event.color)
-                if (color != null) {
-                    writeLn("$COLOR${color}")
-                }
-                writeLn("$FOSSIFY_COLOR${event.color}")
-            }
-            writeLn("$CATEGORIES${context.calendarsDB.getCalendarWithId(event.calendarId)?.title}")
+            val calendar = context.calendarsDB.getCalendarWithId(event.calendarId)
+            writeLn("$CATEGORY_COLOR${calendar?.color}")
+            writeEventColor(writer, event, calendar?.color)
+            writeLn("$CATEGORIES${calendar?.title}")
             writeLn("$LAST_MODIFIED:${Formatter.getExportedTime(event.lastUpdated)}")
             writeLn("$TRANSP${if (event.availability == Events.AVAILABILITY_FREE) TRANSPARENT else OPAQUE}")
             event.location.let { if (it.isNotEmpty()) writeLn("$LOCATION:$it") }
@@ -186,7 +189,7 @@ class IcsExporter(private val context: Context) {
             writeLn("$STATUS${getStatusStringFromEventStatus(event.status)}")
             Parser().getRepeatCode(event).let { if (it.isNotEmpty()) writeLn("$RRULE$it") }
 
-            fillDescription(event.description.replace("\n", "\\n"), writer)
+            fillDescription(event.description, writer)
             fillReminders(event, writer, reminderLabel)
             fillIgnoredOccurrences(event, writer)
 
@@ -196,20 +199,14 @@ class IcsExporter(private val context: Context) {
     }
 
     private fun writeTask(writer: BufferedWriter, task: Event) {
-        val calendarColors = context.eventsHelper.getCalendarColors()
         with(writer) {
             writeLn(BEGIN_TASK)
             task.title.replace("\n", "\\n").let { if (it.isNotEmpty()) writeLn("$SUMMARY:$it") }
             task.importId.let { if (it.isNotEmpty()) writeLn("$UID$it") }
-            writeLn("$CATEGORY_COLOR${context.calendarsDB.getCalendarWithId(task.calendarId)?.color}")
-            if (task.color != 0 && task.color != calendarColors[task.calendarId]) {
-                val color = CssColors.findClosestCssColor(task.color)
-                if (color != null) {
-                    writeLn("$COLOR${color}")
-                }
-                writeLn("$FOSSIFY_COLOR${task.color}")
-            }
-            writeLn("$CATEGORIES${context.calendarsDB.getCalendarWithId(task.calendarId)?.title}")
+            val calendar = context.calendarsDB.getCalendarWithId(task.calendarId)
+            writeLn("$CATEGORY_COLOR${calendar?.color}")
+            writeEventColor(writer, task, calendar?.color)
+            writeLn("$CATEGORIES${calendar?.title}")
             writeLn("$LAST_MODIFIED:${Formatter.getExportedTime(task.lastUpdated)}")
             task.location.let { if (it.isNotEmpty()) writeLn("$LOCATION:$it") }
 
@@ -225,7 +222,7 @@ class IcsExporter(private val context: Context) {
             }
             Parser().getRepeatCode(task).let { if (it.isNotEmpty()) writeLn("$RRULE$it") }
 
-            fillDescription(task.description.replace("\n", "\\n"), writer)
+            fillDescription(task.description, writer)
             fillReminders(task, writer, reminderLabel)
             fillIgnoredOccurrences(task, writer)
 

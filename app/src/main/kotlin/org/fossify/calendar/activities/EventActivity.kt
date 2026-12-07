@@ -55,6 +55,7 @@ import org.fossify.calendar.extensions.notifyEvent
 import org.fossify.calendar.extensions.seconds
 import org.fossify.calendar.extensions.shareEvents
 import org.fossify.calendar.extensions.showEventRepeatIntervalDialog
+import org.fossify.calendar.extensions.updateNotesAndColor
 import org.fossify.calendar.helpers.ATTENDEES
 import org.fossify.calendar.helpers.AVAILABILITY
 import org.fossify.calendar.helpers.CALDAV
@@ -74,6 +75,7 @@ import org.fossify.calendar.helpers.EVENT_COLOR
 import org.fossify.calendar.helpers.EVENT_ID
 import org.fossify.calendar.helpers.EVENT_OCCURRENCE_TS
 import org.fossify.calendar.helpers.FLAG_ALL_DAY
+import org.fossify.calendar.helpers.EventNotes
 import org.fossify.calendar.helpers.Formatter
 import org.fossify.calendar.helpers.IS_DUPLICATE_INTENT
 import org.fossify.calendar.helpers.IS_NEW_EVENT
@@ -659,9 +661,10 @@ class EventActivity : SimpleActivity() {
         }
 
         val reminders = getReminders()
+        val notes = EventNotes.parse(mEvent.description)
         return binding.eventTitle.text.toString() != mEvent.title ||
                 binding.eventLocation.text.toString() != mEvent.location ||
-                binding.eventDescription.text.toString() != mEvent.description ||
+                binding.eventDescription.text.toString() != notes.text ||
                 binding.eventTimeZone.text != mEvent.getTimeZoneString() ||
                 reminders != mEvent.getReminders() ||
                 mRepeatInterval != mEvent.repeatInterval ||
@@ -674,7 +677,7 @@ class EventActivity : SimpleActivity() {
                 mCalendarId != mEvent.calendarId ||
                 mWasCalendarChanged ||
                 mIsAllDayEvent != mEvent.getIsAllDay() ||
-                mEventColor != mEvent.color ||
+                mEventColor != notes.eventColor(mEvent.color) ||
                 hasTimeChanged
     }
 
@@ -730,9 +733,10 @@ class EventActivity : SimpleActivity() {
             mEventEndDateTime = Formatter.getDateTimeFromTS(realStart + duration)
         }
 
+        val notes = EventNotes.parse(mEvent.description)
         binding.eventTitle.setText(mEvent.title)
         binding.eventLocation.setText(mEvent.location)
-        binding.eventDescription.setText(mEvent.description)
+        binding.eventDescription.setText(notes.text)
 
         mReminder1Minutes = mEvent.reminder1Minutes
         mReminder2Minutes = mEvent.reminder2Minutes
@@ -748,7 +752,7 @@ class EventActivity : SimpleActivity() {
         mAvailability = mEvent.availability
         mAccessLevel = mEvent.accessLevel
         mStatus = mEvent.status
-        mEventColor = mEvent.color
+        mEventColor = notes.eventColor(mEvent.color)
 
         mAttendees = mEvent.attendees.toMutableList() as ArrayList<Attendee>
         mOriginalAttendees = mAttendees.map { it.copy() }.toMutableList() as ArrayList<Attendee>
@@ -792,7 +796,10 @@ class EventActivity : SimpleActivity() {
 
             binding.eventTitle.setText(intent.getStringExtra("title"))
             binding.eventLocation.setText(intent.getStringExtra("eventLocation"))
-            binding.eventDescription.setText(intent.getStringExtra("description"))
+            mEvent.description = intent.getStringExtra("description").orEmpty()
+            val notes = EventNotes.parse(mEvent.description)
+            binding.eventDescription.setText(notes.text)
+            mEventColor = notes.eventColor(mEvent.color)
             if (binding.eventDescription.value.isNotEmpty()) {
                 binding.eventDescription.movementMethod = LinkMovementMethod.getInstance()
             }
@@ -1436,7 +1443,7 @@ class EventActivity : SimpleActivity() {
         }
 
         val canCustomizeColors = if (isCaldav) {
-            getEventColors(calendar).isNotEmpty()
+            getEventColors(calendar).isNotEmpty() || EventNotes.parse(mEvent.description).bc2Color != null
         } else {
             true
         }
@@ -1675,7 +1682,7 @@ class EventActivity : SimpleActivity() {
             startTS = newStartTS
             endTS = newEndTS
             title = newTitle
-            description = binding.eventDescription.value
+            updateNotesAndColor(binding.eventDescription.text.toString(), mEventColor)
             reminder1Minutes = reminder1.minutes
             reminder2Minutes = reminder2.minutes
             reminder3Minutes = reminder3.minutes
@@ -1698,7 +1705,6 @@ class EventActivity : SimpleActivity() {
             accessLevel = mAccessLevel
             availability = mAvailability
             status = mStatus
-            color = mEventColor
         }
 
         // recreate the event if it was moved in a different CalDAV calendar

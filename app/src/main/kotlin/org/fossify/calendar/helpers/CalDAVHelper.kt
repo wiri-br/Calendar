@@ -521,12 +521,18 @@ class CalDAVHelper(val context: Context) {
             put(Events.ACCESS_LEVEL, event.accessLevel)
             put(Events.AVAILABILITY, event.availability)
 
-            if (event.color == 0) {
-                put(Events.EVENT_COLOR_KEY, "")
+            val colorKey = if (event.color == 0) {
+                ""
             } else {
                 val calendar = eventsHelper.getCalendarWithCalDAVCalendarId(calendarId)!!
-                val colors = getAvailableCalDAVCalendarColors(calendar, Colors.TYPE_EVENT)
-                put(Events.EVENT_COLOR_KEY, colors[event.color])
+                getAvailableCalDAVCalendarColors(calendar, Colors.TYPE_EVENT)[event.color]
+            }
+            put(Events.EVENT_COLOR_KEY, colorKey)
+            if (colorKey == null) {
+                val notes = EventNotes.parse(event.description)
+                if (notes.bc2Color != null && notes.bc2Color != event.color) {
+                    put(Events.DESCRIPTION, notes.withColor(event.color))
+                }
             }
 
             val repeatRule = Parser().getRepeatCode(event)
