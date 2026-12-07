@@ -169,8 +169,7 @@ class IcsImporter(val activity: SimpleActivity) {
                         curDuration = Parser().parseDurationSeconds(durationString)
                         curEnd = curStart + curDuration
                     } else if (line.startsWith(SUMMARY) && !isNotificationDescription) {
-                        curTitle = line.substring(SUMMARY.length)
-                        curTitle = cleanupString(getTitle(curTitle))
+                        curTitle = getTitle(line.substring(SUMMARY.length))
                     } else if (isItemProperty && line.startsWith(DESCRIPTION)) {
                         val match = DESCRIPTION_REGEX.matchEntire(line)
                         if (match != null) {
@@ -511,13 +510,6 @@ class IcsImporter(val activity: SimpleActivity) {
         ) == 1
     }
 
-    private fun cleanupString(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-    }
-
     private fun getTimestamp(fullString: String): Long {
         return try {
             var timeZone = DateTimeZone.getDefault()
@@ -588,11 +580,15 @@ class IcsImporter(val activity: SimpleActivity) {
     }
 
     private fun getTitle(title: String): String {
-        return if (title.startsWith(";") && title.contains(":")) {
+        val value = if (title.startsWith(";") && title.contains(":")) {
             title.substring(title.lastIndexOf(':') + 1)
         } else {
             title.substring(1, min(title.length, 180))
         }
+        return value
+            .replace("\\n", "\n")
+            .replace("\\,", ",")
+            .replace("\\;", ";")
     }
 
     private fun parseRepeatRule() {

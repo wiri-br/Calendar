@@ -105,7 +105,13 @@ interface EventsDao {
         WHERE id = :id AND import_id = :importId AND source = '$SOURCE_IMPORTED_ICS'
             AND last_updated = :lastUpdated AND description = :original AND color = 0
     """)
-    fun restoreImportedDescription(id: Long, importId: String, lastUpdated: Long, original: String, recovered: String): Int
+    fun restoreImportedDescription(
+        id: Long,
+        importId: String,
+        lastUpdated: Long,
+        original: String,
+        recovered: String
+    ): Int
 
     @Query("SELECT * FROM events WHERE source = :source AND type = $TYPE_EVENT")
     fun getEventsFromCalDAVCalendar(source: String): List<Event>
